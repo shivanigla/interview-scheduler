@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Interview Scheduler</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f4f6f9;
+            margin: 0;
+        }
+        header {
+            background: #34495e;
+            color: white;
+            padding: 20px;
+            text-align: center;
+        }
+        .container {
+            max-width: 1000px;
+            margin: auto;
+            padding: 20px;
+        }
+        button {
+            padding: 8px 12px;
+            background: #3498db;
+            border: none;
+            color: white;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:disabled {
+            background: #aaa;
+        }
+        .slot-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 15px;
+        }
+        .slot-card {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        .slot-card.booked {
+            opacity: 0.6;
+        }
+        .actions {
+            margin: 20px 0;
+        }
+        .status {
+            margin: 10px 0;
+            font-weight: bold;
+        }
+        select {
+            width: 100%;
+            padding: 6px;
+        }
+    </style>
+</head>
+
+<body>
+
+<header>
+    <h1>Interview Scheduler</h1>
+    <p>Book or Reschedule Interview Slots</p>
+</header>
+
+<div class="container">
+
+    <div class="actions">
+        <button onclick="generateSlots()">Generate Slots</button>
+        <button onclick="loadSlots()">Refresh</button>
+    </div>
+
+    <div class="status" id="status"></div>
+
+    <h3>Available Slots</h3>
+    <div class="slot-grid" id="slots"></div>
+
+    <div class="actions">
+        <button onclick="loadMore()">Load More Slots</button>
+    </div>
+
+    <hr>
+
+    <h3>Reschedule Interview</h3>
+    <div>
+        Booking ID:
+        <input type="number" id="bookingId" placeholder="Enter bookingId">
+        <br><br>
+        New Slot:
+        <select id="newSlot"></select>
+        <br><br>
+        <button onclick="debounceUpdate()">Update Slot</button>
+    </div>
+
+</div>
+
+<script>
+    let cursor = 0;
+    let debounceTimer;
+
+    function setStatus(msg) {
+        document.getElementById("status").innerText = msg;
+    }
+
+    function generateSlots() {
+        fetch('/api/slots/generate', { method: 'POST' })
+            .then(() => {
+                cursor = 0;
+                loadSlots();
+                setStatus("✅ Slots generated");
+            });
+    }
+
+    function loadSlots() {
+        cursor = 0;
+        document.getElementById("slots").innerHTML = "";
+        loadMore();
+    }
+
+    function loadMore() {
+        fetch(`/api/slots/cursor?cursor=${cursor}&limit=6`)
+            .then(res => res.json())
+            .then(data => {
+                renderSlots(data);
+                if (data.length > 0) {
+                    cursor = data[data.length - 1].id;
+                }
+            });
+    }
+
+    function renderSlots(slots) {
+        const grid = document.getElementById("slots");
+        const select = document.getElementById("newSlot");
+        select.innerHTML = "";
+
+        slots.forEach(slot => {
+            const card = document.createElement("div");
+            card.className = "slot-card" + (slot.booked ? " booked" : "");
+            card.innerHTML = `
+            <b>${slot.date}</b><br>
+            ${slot.startTime} - ${slot.endTime}<br><br>
+            <button ${slot.booked ? "disabled" : ""}
+                onclick="debounceBook(${slot.id})">
+                ${slot.booked ? "Booked" : "Book Slot"}
+            </button>
+        `;
+            grid.appendChild(card);
+
+            if (!slot.booked) {
+                const option = document.createElement("option");
+                option.value = slot.id;
+                option.text = `${slot.date} ${slot.startTime}`;
+                select.appendChild(option);
+            }
+        });
+    }
+
+    function debounceBook(slotId) {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => bookSlot(slotId), 500);
+    }
+
+    function bookSlot(slotId) {
+        fetch(`/api/slots/book/${slotId}?candidateName=Shivani`, { method: 'POST' })
+            .then(res => res.json())
+            .then(data => {
+                setStatus(`✅ Slot booked. Booking ID: ${data.id}`);
+                loadSlots();
+            })
+            .catch(() => setStatus("❌ Booking failed"));
+    }
+
+    function debounceUpdate() {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(updateSlot, 500);
+    }
+
+    function updateSlot() {
+        const bookingId = document.getElementById("bookingId").value;
+        const newSlotId = document.getElementById("newSlot").value;
+
+        fetch(`/api/slots/update?bookingId=${bookingId}&newSlotId=${newSlotId}`, {
+            method: 'PUT'
+        })
+            .then(res => res.json())
+            .then(() => {
+                setStatus("🔄 Slot updated successfully");
+                loadSlots();
+            })
+            .catch(() => setStatus("❌ Update failed"));
+    }
+
+    loadSlots();
+</script>
+
+</body>
+</html>
